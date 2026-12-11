@@ -31,8 +31,9 @@ request time, and is never written to disk or passed into the sandbox.
 
 ## Install
 
-Prerequisites: `node`, and `glab` logged in (`glab auth status` must succeed
-on the host).
+Prerequisites: `node`, `lsof` (the control script identifies an instance by the
+port it serves; macOS ships it, on Debian/Ubuntu it is `apt install lsof`), and
+`glab` logged in (`glab auth status` must succeed on the host).
 
 ```sh
 cp gitlab-mcp-proxy.mjs gitlab-mcp-policy.mjs gitlab-mcp-proxy.sh gitlab-mcp-proxy.rules.json ~/.local/bin/
@@ -47,8 +48,8 @@ Install-level settings (`PORT`, `GITLAB_MCP_URL`, `GITLAB_API`, the policy
 knobs) live in `~/.config/gitlab-mcp-proxy/env`, read at `up`; the file
 overrides the built-in defaults.
 
-Log: `~/.local/state/gitlab-mcp-proxy/gitlab-mcp-proxy.log` (startup lines and blocked
-calls). Started by
+Log: `~/.local/state/gitlab-mcp-proxy/gitlab-mcp-proxy-<port>.log` (startup lines and
+blocked calls; one file per instance). Started by
 hand on purpose: no systemd unit, it dies on reboot or logout, so run `up`
 again after one.
 

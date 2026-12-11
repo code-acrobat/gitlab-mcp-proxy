@@ -46,8 +46,9 @@ rationale; this file records only what differs.
 - **The policy tier has a kill switch.** `GITLAB_MCP_POLICY=off` skips the
   module (not even imported) — the documented incident lever; the static filter
   still applies.
-- **`pid()` in the control script is anchored** on
-  `^(.*/)?node [^ ]*/gitlab-mcp-proxy\.mjs$` — keep it exact.
+- **`pid()` identifies an instance by the port it serves** (`lsof` on
+  `:$PORT`, then the cmdline check) — a pgrep pattern cannot tell two
+  instances apart, and one `down` would stop the other.
 
 ## Filling rules (blocked on the feature gate)
 
