@@ -3,17 +3,25 @@
 set -u
 SELF=gitlab-mcp-proxy.mjs
 PORT=${PORT:-3723}
-LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy.log
 
 # install-level env (PORT, GITLAB_MCP_URL, GITLAB_API, the policy knobs); set -a so plain assignments reach `nohup node`
 if [ -r "$HOME/.config/gitlab-mcp-proxy/env" ]; then
   set -a; . "$HOME/.config/gitlab-mcp-proxy/env"; set +a
 fi
 
-# match the proxy process only: argv[0] ends in `node` (mise shim execs the
-# real binary path), argv[1] is exactly this script; a shell running
-# `node --check gitlab-mcp-proxy.mjs` or an editor mentioning the file never matches
-pid() { pgrep -f "^(.*/)?node [^ ]*/gitlab-mcp-proxy\.mjs$"; }
+# per port, after the env: an instance on another PORT gets its own log
+LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy-$PORT.log
+
+# instance identity = the listener on $PORT whose cmdline is the proxy; a pgrep
+# pattern cannot tell two instances apart, and one `down` would kill the other
+pid() {
+  local p
+  command -v lsof > /dev/null 2>&1 || { echo "lsof missing: cannot identify the instance on :$PORT (Alpine: apk add lsof)" >&2; return 0; }
+  p="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)"
+  [ -n "${p:-}" ] || return 0
+  ps -o command= -p "$p" 2>/dev/null | grep -q 'gitlab-mcp-proxy\.mjs' || return 0
+  printf '%s' "$p"
+}
 
 # the proxy imports its policy tier as a sibling; a stale install otherwise dies in node
 need_policy() {
@@ -35,7 +43,7 @@ case "${1:-}" in
     ;;
   down)
     if [ -z "$(pid)" ]; then echo "not running"; exit 0; fi
-    kill $(pid); echo "stopped"
+    kill "$(pid)"; echo "stopped"
     ;;
   status)
     if [ -z "$(pid)" ]; then echo "down"; exit 1; fi
