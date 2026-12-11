@@ -7,7 +7,7 @@ rationale; this file records only what differs.
 
 ## Repo map
 
-- `gitlab-mcp-proxy.mjs` — the proxy (node >= 18, zero deps); static filter + request path.
+- `gitlab-mcp-proxy.mjs` — the proxy (node >= 20.11 for `import.meta.dirname`, zero deps); static filter + request path.
 - `gitlab-mcp-policy.mjs` — the policy tier: merge-request ownership, comment scope, fail-closed lookups.
 - `gitlab-mcp-proxy.sh` — `up` / `down` / `status` (anchored `pid()`).
 - `gitlab-mcp-proxy.rules.json` — deny_tools / deny_calls (currently empty;
@@ -69,6 +69,8 @@ is enabled for a group and `tools/list` answers:
 ```
 node --check gitlab-mcp-proxy.mjs
 node --check gitlab-mcp-policy.mjs
-node gitlab-mcp-proxy.mjs --selftest   # filter + guard decisions, offline
+bash -n gitlab-mcp-proxy.sh
+sh -n tests/smoke.sh
+node gitlab-mcp-proxy.mjs --selftest   # also the smoke test's first step
 sh tests/smoke.sh
 ```
