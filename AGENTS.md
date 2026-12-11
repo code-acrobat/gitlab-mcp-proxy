@@ -32,7 +32,7 @@ rationale; this file records only what differs.
   `Authorization: Bearer`. Token comes from `glab` on the host, never the
   sandbox.
 - **`PORT` and `GITLAB_MCP_URL` are env-overridable**, and the wrapper sources
-  `~/.config/gitlab-mcp-proxy/env` at `up` (defaults: `PORT` 3723;
+  `${GITLAB_MCP_CONFIG_DIR:-~/.config/gitlab-mcp-proxy}/env` at `up` (defaults: `PORT` 3723;
   `GITLAB_MCP_URL` default `https://gitlab.com/api/v4/mcp`). Override the
   URL for self-managed GitLab.
 - **Rules load once at startup** (edit file, then `down` + `up`). Missing
