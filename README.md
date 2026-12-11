@@ -237,6 +237,26 @@ add any merge-request write tool missing here - a guard for a renamed tool
 silently does nothing.
 
 
+### Project scope
+
+`GITLAB_MCP_SCOPE` bounds what a session can reach: a comma list of `group` or
+`group/project` paths, read at `up`. Present - even empty - every `tools/call`
+must name a project inside the list:
+
+- `project_id`, `group_id` and `target_project_id` are matched as paths; a
+  numeric id is refused because it cannot be matched, so pass the full path
+- a `url` counts as a subject; its project path is extracted and checked
+- calls that name no project are refused, except `get_mcp_server_version`
+- `list_projects` is refused when it carries a free-text `search`, which can
+  name any project
+- a bare `group` covers its subtree, prefix-boundary matched: `acme` covers
+  `acme/lib` but not `acme-evil/lib`
+- an empty value is deny-all, so a truncated config refuses instead of
+  unscoping
+
+Without the key nothing is checked. A client cannot lift it.
+
+
 ## Production safeguards
 
 A hobby setup is one personal token and one human at the keyboard. For

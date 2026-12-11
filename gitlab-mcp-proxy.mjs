@@ -63,8 +63,39 @@ try {
   if (e.code !== "ENOENT") console.error(`rules unusable (${e.message}); forwarding all calls`)
 }
 
+// Project scope: a group or group/project path list; ids and project-less calls are refused, meta tools exempt.
+const SCOPE_SET = process.env.GITLAB_MCP_SCOPE !== undefined
+const SCOPE = (process.env.GITLAB_MCP_SCOPE || "")
+  .split(",")
+  .map((e) => e.trim().toLowerCase().replace(/^\/|\/$/g, ""))
+  .filter(Boolean)
+const SCOPE_OK = new Set(["get_mcp_server_version"])
+const SCOPE_SEARCH = new Set(["list_projects"])
+const inScope = (path, scope) => scope.some((e) => path === e || path.startsWith(`${e}/`))
+const scopeReason = (name, args, scope) => {
+  if (SCOPE_SEARCH.has(name) && args?.search != null)
+    return `scope: ${name} takes a free-text search that can name any project`
+  const subjects = []
+  for (const key of ["project_id", "group_id", "target_project_id"]) {
+    const v = args?.[key]
+    if (v == null) continue
+    if (typeof v === "number" || /^\d+$/.test(String(v)))
+      return `scope: ${name} names ${key} by id — under GITLAB_MCP_SCOPE pass the full path`
+    subjects.push(String(v).replace(/^\/|\/$/g, "").toLowerCase())
+  }
+  if (typeof args?.url === "string") {
+    const m = args.url.match(/^https?:\/\/[^/]+\/(.+?)\/-\//)
+    if (!m) return `scope: ${name} carries a url that names no project`
+    subjects.push(m[1].toLowerCase())
+  }
+  if (!subjects.length)
+    return SCOPE_OK.has(name) ? null : `scope: ${name} names no project and is outside GITLAB_MCP_SCOPE`
+  const outside = subjects.find((p) => !inScope(p, scope))
+  return outside ? `scope: ${name} targets ${outside}, outside GITLAB_MCP_SCOPE` : null
+}
+
 // ponytail: exact match on the listed arg pairs only; add a `missing:` check when a rule needs absence
-const blockedReason = (body) => {
+const mkBlockedReason = (scopeSet, scope) => (body) => {
   if (body?.method !== "tools/call") return null
   const name = body?.params?.name
   if (denyTools.has(name)) return `denied ${name}`
@@ -74,8 +105,13 @@ const blockedReason = (body) => {
     if (r.if && !Object.entries(r.if).every(([k, v]) => args?.[k] === v)) continue
     return r.reason || `denied ${r.tool}`
   }
+  if (scopeSet) {
+    const scopeHit = scopeReason(name, args, scope)
+    if (scopeHit) return scopeHit
+  }
   return null
 }
+const blockedReason = mkBlockedReason(SCOPE_SET, SCOPE)
 
 async function policyReason(pol, body) {
   if (pol == null || body == null || typeof body !== "object") return null
@@ -188,6 +224,25 @@ if (process.argv.includes("--selftest")) {
       call("save_note", { url: "https://gl.example.com/g/p/-/merge_requests/7", body: "x" })))
   eq("policy: a work-item note is outside the merge request scope", false,
     await refused(guard(own, {}), call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
+  const scoped = mkBlockedReason(true, ["acme"])
+  const deny = (name, args) => scoped(call(name, args))
+  eq("scope: a project under a group entry passes", false, deny("get_merge_request", { project_id: "acme/lib" }))
+  eq("scope: a sibling group is refused", true, deny("get_merge_request", { project_id: "other/lib" }))
+  eq("scope: the prefix boundary holds", true, deny("get_merge_request", { project_id: "acme-evil/lib" }))
+  eq("scope: a numeric project id is refused", true, deny("get_merge_request", { project_id: 42 }))
+  eq("scope: an in-scope url passes", false,
+    deny("get_merge_request", { url: "https://gl.example.com/acme/lib/-/merge_requests/7" }))
+  eq("scope: an out-of-scope url is refused", true,
+    deny("get_merge_request", { url: "https://gl.example.com/other/lib/-/merge_requests/7" }))
+  eq("scope: the meta tool needs no project", false, deny("get_mcp_server_version", {}))
+  eq("scope: a project-less tool is refused", true, deny("list_issues", {}))
+  eq("scope: a free-text project search is refused", true, deny("list_projects", { search: "secret" }))
+  eq("scope: the target project is checked too", true,
+    deny("save_merge_request", { project_id: "acme/lib", target_project_id: "other/lib" }))
+  const emptyScope = mkBlockedReason(true, [])
+  eq("scope: an empty list is deny-all", true, emptyScope(call("get_merge_request", { project_id: "acme/lib" })))
+  eq("scope: an empty list still allows the meta tool", false, emptyScope(call("get_mcp_server_version", {})))
+  eq("scope: no scope means no check", false, blockedReason(call("get_merge_request", { project_id: "other/lib" })))
   eq("policy: a work-item note stays allowed under mr-comments=none", false,
     await refused(guard({ writes: "any", comments: "none" }, {}),
       call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
