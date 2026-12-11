@@ -2,7 +2,7 @@
 # up | down | status for the GitLab MCP loopback proxy (gitlab-mcp-proxy.mjs)
 set -u
 SELF=gitlab-mcp-proxy.mjs
-PORT=3723
+PORT=${PORT:-3723}
 LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy.log
 
 # install-level env (PORT, GITLAB_MCP_URL, GITLAB_API, the policy knobs); set -a so plain assignments reach `nohup node`
