@@ -12,6 +12,7 @@
 # the shipped rules are empty, and this exercises the real load path.
 set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+node "$DIR/gitlab-mcp-proxy.mjs" --selftest >/dev/null || { echo "FAIL: policy selftest" >&2; exit 1; }
 TMP=${TMPDIR:-/tmp}/gl-smoke-$$
 mkdir -p "$TMP"
 cleanup() { [ -n "${PROXY_PID:-}" ] && kill "$PROXY_PID" 2>/dev/null || true; rm -rf "$TMP"; }

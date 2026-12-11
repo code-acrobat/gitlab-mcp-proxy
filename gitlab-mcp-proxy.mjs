@@ -24,6 +24,20 @@ const HOP = new Set([
 const token = () =>
   execFileSync("glab", ["config", "get", "token", "-h", TARGET.hostname], { encoding: "utf8" }).trim()
 
+const API = process.env.GITLAB_API || `${TARGET.origin}/api/v4`
+const policyOff = (v) => /^(0|off|no|false)$/i.test(String(v ?? "").trim())
+const POLICY_OFF = policyOff(process.env.GITLAB_MCP_POLICY)
+let policy = null
+if (!POLICY_OFF) {
+  try {
+    const { createPolicy } = await import("./gitlab-mcp-policy.mjs")
+    policy = createPolicy({ token, api: API })
+  } catch (e) {
+    console.error(`policy: ${e.message} — set GITLAB_MCP_POLICY=off to run without the policy tier`)
+    process.exit(1)
+  }
+}
+
 // Call rules, read once at start (edit file, then down + up to apply).
 // Missing file = no rules = forward everything (forward-compat with older
 // installs). Entries must be {tool: string, if?: object, reason?: string};
@@ -63,6 +77,114 @@ const blockedReason = (body) => {
   return null
 }
 
+async function policyReason(pol, body) {
+  if (pol == null || body == null || typeof body !== "object") return null
+  const calls = Array.isArray(body)
+    ? body.filter((m) => m && m.method === "tools/call")
+    : body.method === "tools/call"
+      ? [body]
+      : []
+  for (const c of calls) {
+    if (typeof c?.params?.name !== "string")
+      return Array.isArray(body) ? "batch hides a tools/call (no tool name)" : "tools/call without a tool name"
+    let reason = null
+    try {
+      reason = await pol.decide(c)
+    } catch (e) {
+      reason = `policy check failed: ${e.message}`
+    }
+    if (reason != null) return Array.isArray(body) ? `batch hides a tools/call (${reason})` : reason
+  }
+  return null
+}
+
+if (process.argv.includes("--selftest")) {
+  const { createPolicy, policyConfig } = await import("./gitlab-mcp-policy.mjs")
+  const eq = (why, want, got) => {
+    if (Boolean(got) !== want) {
+      console.error(`FAIL ${why}: got ${JSON.stringify(got)}, want ${want ? "blocked" : "allowed"}`)
+      process.exit(1)
+    }
+  }
+  const route = (map) => async (url) => {
+    const hit = map[new URL(url).pathname.replace(/^\/api\/v4/, "")]
+    if (hit === undefined) return { ok: false, status: 404, json: async () => ({}) }
+    if (typeof hit === "number") return { ok: false, status: hit, json: async () => ({}) }
+    return { ok: true, status: 200, json: async () => hit }
+  }
+  const call = (name, args) => ({ method: "tools/call", params: { name, arguments: args } })
+  const guard = (cfg, map) =>
+    createPolicy({ config: cfg, token: () => "t", api: "https://gl.example.com/api/v4", fetchImpl: route(map) })
+  const refused = async (p, c) => Boolean(await p.decide(c))
+  const own = { writes: "own", comments: "own" }
+  const foreign = {
+    "/user": { username: "bob" },
+    "/projects/g%2Fp/merge_requests/7": { author: { username: "alice" } },
+  }
+  const mine = {
+    "/user": { username: "bob" },
+    "/projects/g%2Fp/merge_requests/7": { author: { username: "bob" } },
+  }
+  eq("policy switch: off/0/no/false disable the tier", true, ["off", "0", "no", "false", "OFF"].every(policyOff))
+  eq("policy switch: anything else leaves it on", false, policyOff("on") || policyOff(""))
+  eq("policy: any leaves calls alone", false,
+    await refused(guard({ writes: "any", comments: "any" }, {}),
+      call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  eq("policy: own refuses a foreign merge request", true,
+    await refused(guard(own, foreign), call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  eq("policy: own allows your own merge request", false,
+    await refused(guard(own, mine), call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  eq("policy: the refusal names the author and the setting", true,
+    (await guard(own, foreign).decide(call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+      ?.includes("created by alice") &&
+      (await guard(own, foreign).decide(call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+        ?.includes("GITLAB_MCP_MR_WRITES=own"))
+  eq("policy: a URL-addressed own merge request is allowed", false,
+    await refused(guard(own, mine),
+      call("save_merge_request_review", { url: "https://gl.example.com/g/p/-/merge_requests/7", method: "create_note", body: "x" })))
+  eq("policy: creating a merge request is not guarded", false,
+    await refused(guard(own, {}),
+      call("save_merge_request", { project_id: "g/p", title: "x", source_branch: "a", target_branch: "main" })))
+  eq("policy: a to-do-only update is allowed", false,
+    await refused(guard(own, {}),
+      call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, todo_action: "mark_done" })))
+  eq("policy: own refuses a note on a foreign merge request", true,
+    await refused(guard(own, foreign),
+      call("save_merge_request_review", { project_id: "g/p", merge_request_iid: 7, method: "create_note", body: "x" })))
+  eq("policy: own allows a note on your own merge request", false,
+    await refused(guard(own, mine),
+      call("save_merge_request_review", { project_id: "g/p", merge_request_iid: 7, method: "create_note", body: "x" })))
+  eq("policy: mr-comments=none refuses notes", true,
+    await refused(guard({ writes: "any", comments: "none" }, {}),
+      call("save_merge_request_review", { project_id: "g/p", merge_request_iid: 7, method: "create_note", body: "x" })))
+  eq("policy: mr-writes=none refuses updates", true,
+    await refused(guard({ writes: "none", comments: "any" }, {}),
+      call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  eq("policy: a URL-addressed merge request is resolved", true,
+    await refused(guard(own, foreign),
+      call("save_merge_request_review", { url: "https://gl.example.com/g/p/-/merge_requests/7#note_3", method: "update_note", body: "x" })))
+  eq("policy: a failed lookup is a refusal", true,
+    await refused(guard(own, { "/user": { username: "bob" }, "/projects/g%2Fp/merge_requests/7": 500 }),
+      call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  eq("policy: a call without a name is refused", true,
+    await refused(guard(own, {}), call("save_merge_request", { project_id: "g/p", merge_request_iid: "7" })))
+  let typo = false
+  try {
+    policyConfig({ GITLAB_MCP_MR_WRITES: "nope" })
+  } catch {
+    typo = true
+  }
+  eq("policy: a knob typo is refused at startup", true, typo)
+  const batchStub = { active: true, decide: async (c) => (c.params.name === "save_merge_request_review" ? "refused" : null) }
+  eq("policy: a refused call inside a batch blocks the batch", true,
+    Boolean(await policyReason(batchStub, [call("get_merge_request", {}), call("save_merge_request_review", {})])))
+  eq("policy: an allowed single call passes", false, Boolean(await policyReason(batchStub, call("get_merge_request", {}))))
+  eq("policy: a throwing decision refuses instead of passing", true,
+    Boolean(await policyReason({ active: true, decide: async () => { throw new Error("boom") } }, call("get_merge_request", {}))))
+  console.log("selftest ok")
+  process.exit(0)
+}
+
 http.createServer((req, res) => {
   // Browsers are not clients here: block requests carrying fetch metadata.
   if (req.headers.origin || req.headers["sec-fetch-site"]) {
@@ -72,7 +194,7 @@ http.createServer((req, res) => {
   }
   const chunks = []
   req.on("data", (c) => chunks.push(c))
-  req.on("end", () => {
+  req.on("end", async () => {
     const raw = Buffer.concat(chunks)
     // Buffer requests only so tools/call can be ruled on; forward raw bytes.
     // Every tools/call must face policy on its own - a denied call must not
@@ -104,6 +226,7 @@ http.createServer((req, res) => {
         id = body?.id ?? null
       }
     }
+    if (!reason) reason = await policyReason(policy, body)
     if (reason) {
       console.log(`${new Date().toISOString()} blocked tools/call: ${reason}`)
       res.writeHead(200, { "content-type": "application/json" })
