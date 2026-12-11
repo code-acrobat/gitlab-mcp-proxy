@@ -24,7 +24,9 @@ const HOP = new Set([
 const token = () =>
   execFileSync("glab", ["config", "get", "token", "-h", TARGET.hostname], { encoding: "utf8" }).trim()
 
-const API = process.env.GITLAB_API || `${TARGET.origin}/api/v4`
+// the lookup base is the MCP endpoint minus its last segment, so a self-managed install under a subpath keeps it
+const apiBase = (target) => new URL(".", target).href.replace(/\/$/, "")
+const API = process.env.GITLAB_API || apiBase(TARGET)
 const policyOff = (v) => /^(0|off|no|false)$/i.test(String(v ?? "").trim())
 const POLICY_OFF = policyOff(process.env.GITLAB_MCP_POLICY)
 let policy = null
@@ -161,6 +163,10 @@ if (process.argv.includes("--selftest")) {
     "/user": { username: "bob" },
     "/projects/g%2Fp/merge_requests/7": { author: { username: "bob" } },
   }
+  eq("api base: a root install keeps /api/v4", true,
+    apiBase(new URL("https://gitlab.example.com/api/v4/mcp")) === "https://gitlab.example.com/api/v4")
+  eq("api base: a subpath install keeps its prefix", true,
+    apiBase(new URL("https://host.example.com/gitlab/api/v4/mcp")) === "https://host.example.com/gitlab/api/v4")
   eq("policy switch: off/0/no/false disable the tier", true, ["off", "0", "no", "false", "OFF"].every(policyOff))
   eq("policy switch: anything else leaves it on", false, policyOff("on") || policyOff(""))
   eq("policy: any leaves calls alone", false,

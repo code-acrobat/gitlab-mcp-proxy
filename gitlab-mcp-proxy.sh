@@ -6,6 +6,10 @@ PORT=${PORT:-3723}
 
 # install-level env (PORT, GITLAB_MCP_URL, GITLAB_API, the policy knobs); set -a so plain assignments reach `nohup node`
 CONFIG_DIR=${GITLAB_MCP_CONFIG_DIR:-$HOME/.config/gitlab-mcp-proxy}
+if [ -n "${GITLAB_MCP_CONFIG_DIR:-}" ] && [ ! -r "$CONFIG_DIR/env" ]; then
+  echo "GITLAB_MCP_CONFIG_DIR=$GITLAB_MCP_CONFIG_DIR has no readable env — create it, or unset the variable" >&2
+  exit 1
+fi
 if [ -r "$CONFIG_DIR/env" ]; then
   set -a; . "$CONFIG_DIR/env"; set +a
 fi
@@ -20,12 +24,12 @@ need_lsof() {
 }
 
 # instance identity = the listener on $PORT whose args name the proxy; pgrep cannot tell two instances apart
+listener() { lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1; }
+is_proxy() { ps -ww -o args= -p "$1" 2>/dev/null | grep -q 'gitlab-mcp-proxy\.mjs'; }
 pid() {
   local p
-  p="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)"
-  [ -n "${p:-}" ] || return 0
-  ps -ww -o args= -p "$p" 2>/dev/null | grep -q 'gitlab-mcp-proxy\.mjs' || return 0
-  printf '%s' "$p"
+  p="$(listener)"
+  [ -n "$p" ] && is_proxy "$p" && printf '%s' "$p"
 }
 
 # the proxy imports its policy tier as a sibling; a stale install otherwise dies in node
@@ -41,10 +45,9 @@ case "${1:-}" in
   up)
     need_lsof
     need_policy
-    p=$(pid)
-    if [ -n "$p" ]; then echo "already running (pid $p)"; exit 0; fi
-    holder="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)"
-    if [ -n "${holder:-}" ]; then
+    holder="$(listener)"
+    if [ -n "$holder" ]; then
+      if is_proxy "$holder"; then echo "already running (pid $holder)"; exit 0; fi
       echo "port $PORT is held by $(ps -ww -o args= -p "$holder" 2>/dev/null | cut -c1-60) — not starting" >&2
       exit 1
     fi
