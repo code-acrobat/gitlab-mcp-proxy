@@ -9,7 +9,7 @@ rationale; this file records only what differs.
 
 - `gitlab-mcp-proxy.mjs` — the proxy (node >= 18, zero deps); static filter + request path.
 - `gitlab-mcp-policy.mjs` — the policy tier: merge-request ownership, comment scope, fail-closed lookups.
-- `gitlab-mcp-proxy.sh` — `up` / `down` / `status` (anchored `pid()`).
+- `gitlab-mcp-proxy.sh` — `up` / `down` / `status` (port-scoped `pid()`; one instance per port).
 - `gitlab-mcp-proxy.rules.json` — deny_tools / deny_calls (currently empty;
   the GitLab endpoint is 403-gated until MCP is enabled for a group, so no
   tools have been captured yet).

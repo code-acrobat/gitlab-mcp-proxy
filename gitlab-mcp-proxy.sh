@@ -12,14 +12,18 @@ fi
 # per port, after the env: an instance on another PORT gets its own log
 LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy-$PORT.log
 
-# instance identity = the listener on $PORT whose cmdline is the proxy; a pgrep
-# pattern cannot tell two instances apart, and one `down` would kill the other
+# a port has one owner; without an identifying tool every answer below would be a guess
+need_lsof() {
+  command -v lsof > /dev/null 2>&1 \
+    || { echo "lsof missing: cannot identify the instance on :$PORT (Debian/Ubuntu: apt install lsof)" >&2; exit 1; }
+}
+
+# instance identity = the listener on $PORT whose args name the proxy; pgrep cannot tell two instances apart
 pid() {
   local p
-  command -v lsof > /dev/null 2>&1 || { echo "lsof missing: cannot identify the instance on :$PORT (Alpine: apk add lsof)" >&2; return 0; }
   p="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)"
   [ -n "${p:-}" ] || return 0
-  ps -o command= -p "$p" 2>/dev/null | grep -q 'gitlab-mcp-proxy\.mjs' || return 0
+  ps -ww -o args= -p "$p" 2>/dev/null | grep -q 'gitlab-mcp-proxy\.mjs' || return 0
   printf '%s' "$p"
 }
 
@@ -34,20 +38,36 @@ need_policy() {
 
 case "${1:-}" in
   up)
+    need_lsof
     need_policy
-    if [ -n "$(pid)" ]; then echo "already running (pid $(pid))"; exit 0; fi
+    p=$(pid)
+    if [ -n "$p" ]; then echo "already running (pid $p)"; exit 0; fi
+    holder="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)"
+    if [ -n "${holder:-}" ]; then
+      echo "port $PORT is held by $(ps -ww -o args= -p "$holder" 2>/dev/null | cut -c1-60) — not starting" >&2
+      exit 1
+    fi
     mkdir -p "$(dirname "$LOG")"
     nohup node ~/.local/bin/"$SELF" >>"$LOG" 2>&1 &
-    sleep 0.3
-    [ -n "$(pid)" ] && echo "up (pid $(pid)), log $LOG" || { echo "start failed, see $LOG"; exit 1; }
+    # the listener appears later than the process: wait for the port, not the pid
+    for _ in {1..25}; do [ -n "$(pid)" ] && break; sleep 0.2; done
+    p=$(pid)
+    [ -n "$p" ] && echo "up (pid $p), log $LOG" || { echo "start failed, see $LOG"; exit 1; }
     ;;
   down)
-    if [ -z "$(pid)" ]; then echo "not running"; exit 0; fi
-    kill "$(pid)"; echo "stopped"
+    need_lsof
+    p=$(pid)
+    if [ -z "$p" ]; then echo "not running"; exit 0; fi
+    kill "$p"
+    # wait for the socket, else the next `up` reports "already running" and starts nothing
+    for _ in {1..10}; do [ -z "$(pid)" ] && break; sleep 0.2; done
+    echo "stopped"
     ;;
   status)
-    if [ -z "$(pid)" ]; then echo "down"; exit 1; fi
-    printf 'up (pid %s), port %s: %s\n' "$(pid)" "$PORT" \
+    need_lsof
+    p=$(pid)
+    if [ -z "$p" ]; then echo "down"; exit 1; fi
+    printf 'up (pid %s), port %s: %s\n' "$p" "$PORT" \
       "$(curl -s -o /dev/null -m 3 -w '%{http_code}' -X POST http://127.0.0.1:$PORT/mcp || echo unreachable)"
     ;;
   *) echo "usage: $0 up|down|status" >&2; exit 2 ;;

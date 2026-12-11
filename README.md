@@ -46,7 +46,9 @@ gitlab-mcp-proxy.sh down
 
 Install-level settings (`PORT`, `GITLAB_MCP_URL`, `GITLAB_API`, the policy
 knobs) live in `~/.config/gitlab-mcp-proxy/env`, read at `up`; the file
-overrides the built-in defaults.
+overrides the built-in defaults *and* an exported `PORT`, so the file is the one
+place to set it. A second instance on another port therefore needs its own
+config dir (e.g. `XDG_CONFIG_HOME=...`), not just another `PORT=`.
 
 Log: `~/.local/state/gitlab-mcp-proxy/gitlab-mcp-proxy-<port>.log` (startup lines and
 blocked calls; one file per instance). Started by
