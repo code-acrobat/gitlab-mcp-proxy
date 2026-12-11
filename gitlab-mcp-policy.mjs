@@ -78,9 +78,11 @@ export function createPolicy({
     const name = call?.params?.name
     const kind = GUARDED[name]
     if (!active || !kind) return null
-    const args = call?.params?.arguments
-    if (args === null || typeof args !== "object" || Array.isArray(args)) return `${name} carries no argument object`
     const setting = kind === "comments" ? "GITLAB_MCP_MR_COMMENTS" : "GITLAB_MCP_MR_WRITES"
+    const args = call?.params?.arguments
+    if (args === null || typeof args !== "object" || Array.isArray(args))
+      return `${name} carries no argument object (${setting} is not any)`
+
     const scope = config[kind]
     if (scope === "none") return `${setting}=none refuses ${name}`
     if (scope === "any") return null
