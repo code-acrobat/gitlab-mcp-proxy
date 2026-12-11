@@ -6,10 +6,8 @@ const GUARDED = {
   apply_suggestion: "writes",
   save_merge_request_review: "comments",
   save_note: "comments",
-  create_merge_request_note: "comments",
 }
 // save_note also writes work-item notes; only a call that names a merge request is in scope.
-const MR_OPTIONAL = new Set(["save_note", "create_merge_request_note"])
 const MR_URL = /^(https?:\/\/[^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/
 const mentionsMr = (args) => args.merge_request_iid != null || (typeof args.url === "string" && /\/-\/merge_requests\//.test(args.url))
 
@@ -79,16 +77,15 @@ export function createPolicy({
     const kind = GUARDED[name]
     if (!active || !kind) return null
     const setting = kind === "comments" ? "GITLAB_MCP_MR_COMMENTS" : "GITLAB_MCP_MR_WRITES"
-    const args = call?.params?.arguments
-    if (args === null || typeof args !== "object" || Array.isArray(args))
-      return `${name} carries no argument object (${setting} is not any)`
-
     const scope = config[kind]
+    const args = call?.params?.arguments
+    const object = args !== null && typeof args === "object" && !Array.isArray(args)
+    if (object && name === "save_note" && !mentionsMr(args)) return null
+    if (!object) return `${name} carries no argument object (${setting}=${scope})`
     if (scope === "none") return `${setting}=none refuses ${name}`
     if (scope === "any") return null
-    if (name === "save_merge_request" && args.merge_request_iid == null && args.url == null) return null
+    if (name === "save_merge_request" && args.merge_request_iid == null) return null
     if (name === "save_merge_request" && ownTodosOnly(args)) return null
-    if (MR_OPTIONAL.has(name) && !mentionsMr(args)) return null
     const mr = target(args)
     if (!mr) return `${name} names no merge request while ${setting}=own`
     try {
@@ -96,7 +93,7 @@ export function createPolicy({
       if (owner !== me) return `${mr.project}!${mr.iid} was created by ${owner}, not by ${me} (${setting}=own)`
       return null
     } catch (e) {
-      return `${name} on ${mr.project}!${mr.iid}: ${e.message}`
+      return `${name} on ${mr.project}!${mr.iid}: ${e.message} (${setting})`
     }
   }
 

@@ -188,6 +188,9 @@ if (process.argv.includes("--selftest")) {
       call("save_note", { url: "https://gl.example.com/g/p/-/merge_requests/7", body: "x" })))
   eq("policy: a work-item note is outside the merge request scope", false,
     await refused(guard(own, {}), call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
+  eq("policy: a work-item note stays allowed under mr-comments=none", false,
+    await refused(guard({ writes: "any", comments: "none" }, {}),
+      call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
   let typo = false
   try {
     policyConfig({ GITLAB_MCP_MR_WRITES: "nope" })
@@ -310,5 +313,7 @@ http.createServer((req, res) => {
     })
   })
 }).listen(PORT, "127.0.0.1", () => {
-  console.log(`gitlab mcp proxy on 127.0.0.1:${PORT} -> ${TARGET.href}`)
+  console.log(
+    `gitlab mcp proxy on 127.0.0.1:${PORT} -> ${TARGET.href}${POLICY_OFF ? " (guards: off)" : policy?.active ? ` (guards: ${policy.label})` : ""}`,
+  )
 })

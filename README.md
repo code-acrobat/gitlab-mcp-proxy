@@ -211,9 +211,8 @@ touches your own to-dos, so it passes), `accept_merge_request`, and
 `apply_suggestion` - the last one names only a suggestion id, so it cannot be
 placed and is refused under `own`; `create_commit` and `create_branch` reach the
 same branch and stay a `deny_tools` job. Comments: `save_merge_request_review`
-(notes, replies, diff notes, resolves, reviews, approvals), `save_note` and its
-alias `create_merge_request_note` - `save_note` also writes work-item notes, and
-only a call that names a merge request is in scope.
+(notes, replies, diff notes, resolves, reviews, approvals), `save_note` - it also writes work-item notes, and only a call that names a
+merge request is in scope.
 
 A merge request can be named by `project_id` plus `merge_request_iid`, or by its
 web `url`; both resolve to the same check, and a call that gives both is
