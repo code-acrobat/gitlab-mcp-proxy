@@ -77,3 +77,6 @@ sh -n tests/smoke.sh
 node gitlab-mcp-proxy.mjs --selftest   # also the smoke test's first step
 sh tests/smoke.sh
 ```
+
+CI runs the syntax checks and the smoke suite on every push to `main` and on
+pull requests.

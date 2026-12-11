@@ -31,7 +31,7 @@ request time, and is never written to disk or passed into the sandbox.
 
 ## Install
 
-Prerequisites: `node`, `lsof` (the control script identifies an instance by the
+Prerequisites: `node` >= 20.11, `lsof` (the control script identifies an instance by the
 port it serves; macOS ships it, on Debian/Ubuntu it is `apt install lsof`), and
 `glab` logged in (`glab auth status` must succeed on the host).
 
@@ -334,7 +334,7 @@ inspection of its own before you rely on advice like this.
 
 Deliberately minimal, same as its sibling: no version pinning (whatever
 `node` and `glab` are on your `PATH`), no update checks or releases (`git
-pull` is the upgrade path), no CI/CD, no auto-restart, no npm package.
+pull` is the upgrade path), no release pipeline, no auto-restart, no npm package.
 
 This is a concept study: `glab` already covers the GitLab API surface for
 day-to-day work, and bespoke scripts wrapping that same API go further
