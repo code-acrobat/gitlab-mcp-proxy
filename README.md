@@ -45,18 +45,19 @@ gitlab-mcp-proxy.sh down
 ```
 
 Install-level settings (`PORT`, `GITLAB_MCP_URL`, `GITLAB_API`, the policy
-knobs) live in `~/.config/gitlab-mcp-proxy/env`, read at `up`; the file
-overrides the built-in defaults *and* an exported `PORT`, so the file is the one
-place to set it.
+knobs) live in `~/.config/gitlab-mcp-proxy/env` (or `$GITLAB_MCP_CONFIG_DIR/env`),
+read on every `up`/`down`/`status`; the file overrides the built-in defaults
+*and* an exported `PORT`, so the file is the one place to set it.
 
 Log: `~/.local/state/gitlab-mcp-proxy/gitlab-mcp-proxy-<port>.log` (startup lines and
 blocked calls; one file per instance). Started by
 hand on purpose: no systemd unit, it dies on reboot or logout, so run `up`
 again after one.
 
-Self-managed GitLab: point the proxy at your instance before starting it —
-`GITLAB_MCP_URL=https://gitlab.example.com/api/v4/mcp gitlab-mcp-proxy.sh up`
-(the `glab` token is then looked up for that host too).
+Self-managed GitLab: put `GITLAB_MCP_URL=https://gitlab.example.com/api/v4/mcp`
+into that env file (an exported value only wins while the file does not set the
+key), then `down && up`; the `glab` token is looked up for that host too, so log
+in once per host.
 
 Quick check:
 
@@ -154,6 +155,25 @@ Same model as github-mcp-proxy, port 3723:
 In short: every MCP client you point at this port holds your GitLab identity
 while it is connected. Keep that set small, keep the window short.
 
+### A second instance
+
+Two hosts side by side (gitlab.com and a self-managed one) means two instances,
+each with its own config dir, port and log. Every action reads the config dir, so
+export it for `down` and `status` too:
+
+```sh
+mkdir -p ~/.config/gitlab-mcp-proxy-self
+printf 'PORT=3724\nGITLAB_MCP_URL=https://gitlab.example.com/api/v4/mcp\n' > ~/.config/gitlab-mcp-proxy-self/env
+export GITLAB_MCP_CONFIG_DIR=~/.config/gitlab-mcp-proxy-self
+gitlab-mcp-proxy.sh up && gitlab-mcp-proxy.sh status
+```
+
+Point the second entry at that port as well (`"url": "http://127.0.0.1:3724/mcp"`,
+and `open_port` gains 3724). The rules file and the policy module are installed
+next to the proxy and shared by both instances — only the env (port, endpoint,
+policy knobs) is per instance. Log in once per host
+(`glab auth login --hostname <host>`), since the token follows the endpoint.
+
 ## Call filtering
 
 The proxy can rule on `tools/call` requests before they reach GitLab.
@@ -222,9 +242,9 @@ merge request is in scope.
 
 A merge request can be named by `project_id` plus `merge_request_iid`, or by its
 web `url`; both resolve to the same check, and a call that gives both is
-refused rather than guessed. The URL must carry the project path directly under
-the host - a self-managed install served under a subpath resolves to the wrong
-path, which refuses instead of writing.
+refused rather than guessed. A `url` is not host-checked and its project path is
+read from the first segment after the host, so on a self-managed install under a
+subpath pass `project_id` instead.
 
 A lookup failure refuses the call and says why. `GITLAB_MCP_POLICY=off` skips
 the tier entirely, module included - the lever when a guard misbehaves and there
@@ -238,21 +258,6 @@ This endpoint is still behind the GitLab-side gate on gitlab.com, so no live
 add any merge-request write tool missing here - a guard for a renamed tool
 silently does nothing.
 
-
-### A second instance
-
-Two hosts side by side (gitlab.com and a self-managed one) means two instances,
-each with its own config dir and port:
-
-```sh
-GITLAB_MCP_CONFIG_DIR=~/.config/gitlab-mcp-proxy-self gitlab-mcp-proxy.sh up   # its own env file and PORT
-```
-
-The env file under `GITLAB_MCP_CONFIG_DIR` (default `~/.config/gitlab-mcp-proxy`)
-is sourced at `up`, so it owns the port; the log is per port, so both instances
-write side by side under `~/.local/state/gitlab-mcp-proxy/`. The token comes from
-`glab` for the host each instance targets, so log in once per host
-(`glab auth login --hostname <host>`).
 
 ### Project scope
 
