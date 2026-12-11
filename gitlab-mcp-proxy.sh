@@ -5,8 +5,9 @@ SELF=gitlab-mcp-proxy.mjs
 PORT=${PORT:-3723}
 
 # install-level env (PORT, GITLAB_MCP_URL, GITLAB_API, the policy knobs); set -a so plain assignments reach `nohup node`
-if [ -r "$HOME/.config/gitlab-mcp-proxy/env" ]; then
-  set -a; . "$HOME/.config/gitlab-mcp-proxy/env"; set +a
+CONFIG_DIR=${GITLAB_MCP_CONFIG_DIR:-$HOME/.config/gitlab-mcp-proxy}
+if [ -r "$CONFIG_DIR/env" ]; then
+  set -a; . "$CONFIG_DIR/env"; set +a
 fi
 
 # per port, after the env: an instance on another PORT gets its own log
