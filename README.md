@@ -43,6 +43,10 @@ gitlab-mcp-proxy.sh status    # prints pid + probes the port (exit 1 = down)
 gitlab-mcp-proxy.sh down
 ```
 
+Install-level settings (`PORT`, `GITLAB_MCP_URL`, `GITLAB_API`, the policy
+knobs) live in `~/.config/gitlab-mcp-proxy/env`, read at `up`; the file
+overrides the built-in defaults.
+
 Log: `~/.local/state/gitlab-mcp-proxy/gitlab-mcp-proxy.log` (startup lines and blocked
 calls). Started by
 hand on purpose: no systemd unit, it dies on reboot or logout, so run `up`
