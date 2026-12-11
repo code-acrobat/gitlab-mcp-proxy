@@ -21,7 +21,7 @@ fail() { echo "FAIL: $*" >&2; echo "--- proxy output ---"; cat "$TMP/out" >&2; e
 pass() { echo "ok: $*"; }
 
 # temp copy of the proxy beside a rules file carrying deny entries
-cp "$DIR/gitlab-mcp-proxy.mjs" "$TMP/gitlab-mcp-proxy.mjs"
+cp "$DIR/gitlab-mcp-proxy.mjs" "$DIR/gitlab-mcp-policy.mjs" "$TMP/"
 cat > "$TMP/gitlab-mcp-proxy.rules.json" <<'EOF'
 {
   "schema": "gitlab/gitlab@smoke",
