@@ -375,6 +375,6 @@ http.createServer((req, res) => {
   })
 }).listen(PORT, "127.0.0.1", () => {
   console.log(
-    `gitlab mcp proxy on 127.0.0.1:${PORT} -> ${TARGET.href}${POLICY_OFF ? " (guards: off)" : policy?.active ? ` (guards: ${policy.label})` : ""}`,
+    `gitlab mcp proxy on 127.0.0.1:${PORT} -> ${TARGET.href}${SCOPE_SET ? ` (scope: ${SCOPE.join(",") || "deny-all"})` : ""}${POLICY_OFF ? " (guards: off)" : policy?.active ? ` (guards: ${policy.label})` : ""}`,
   )
 })
