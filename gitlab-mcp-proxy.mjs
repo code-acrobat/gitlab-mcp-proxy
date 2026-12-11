@@ -255,23 +255,30 @@ http.createServer((req, res) => {
     }
     headers["user-agent"] = "gitlab-mcp-proxy"
 
-    const up = https.request(
-      {
-        hostname: TARGET.hostname,
-        port: 443,
-        path: TARGET.pathname + TARGET.search,
-        method: req.method,
-        headers,
-      },
-      (ures) => {
-        const rh = {}
-        for (const [k, v] of Object.entries(ures.headers)) {
-          if (!HOP.has(k.toLowerCase())) rh[k] = v
-        }
-        res.writeHead(ures.statusCode ?? 502, rh)
-        ures.pipe(res) // streams SSE; never buffer
-      },
-    )
+    let up
+    try {
+      up = https.request(
+        {
+          hostname: TARGET.hostname,
+          port: 443,
+          path: TARGET.pathname + TARGET.search,
+          method: req.method,
+          headers,
+        },
+        (ures) => {
+          const rh = {}
+          for (const [k, v] of Object.entries(ures.headers)) {
+            if (!HOP.has(k.toLowerCase())) rh[k] = v
+          }
+          res.writeHead(ures.statusCode ?? 502, rh)
+          ures.pipe(res) // streams SSE; never buffer
+        },
+      )
+    } catch (e) {
+      res.writeHead(500, { "content-type": "text/plain" })
+      res.end(`upstream request failed: ${e.message}`)
+      return
+    }
     up.on("error", (e) => {
       if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" })
       res.end(String(e))

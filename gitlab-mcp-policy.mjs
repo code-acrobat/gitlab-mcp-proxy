@@ -18,7 +18,7 @@ export function createPolicy({
   config = policyConfig(),
   token,
   fetchImpl = fetch,
-  api = process.env.GITLAB_API || "",
+  api = process.env.GITLAB_API || "https://gitlab.com/api/v4",
 } = {}) {
   const active = config.writes !== "any" || config.comments !== "any"
   let identity = null
