@@ -239,13 +239,17 @@ silently does nothing.
 
 ### Project scope
 
-`GITLAB_MCP_SCOPE` bounds what a session can reach: a comma list of `group` or
+`GITLAB_MCP_SCOPE` bounds what a tool call can reach: a comma list of `group` or
 `group/project` paths, read at `up`. Present - even empty - every `tools/call`
-must name a project inside the list:
+must name a project inside the list (other MCP methods are not inspected, and
+inside a `url` only the project path counts, not its host):
 
 - `project_id`, `group_id` and `target_project_id` are matched as paths; a
   numeric id is refused because it cannot be matched, so pass the full path
-- a `url` counts as a subject; its project path is extracted and checked
+- a `url` counts as a subject; its project path is extracted and checked, and
+  a url without a `/-/` project segment is refused
+- a path with `.` or `..` segments is refused - the prefix test must not be
+  satisfiable by a path that normalises elsewhere
 - calls that name no project are refused, except `get_mcp_server_version`
 - `list_projects` is refused when it carries a free-text `search`, which can
   name any project

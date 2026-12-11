@@ -71,7 +71,8 @@ const SCOPE = (process.env.GITLAB_MCP_SCOPE || "")
   .filter(Boolean)
 const SCOPE_OK = new Set(["get_mcp_server_version"])
 const SCOPE_SEARCH = new Set(["list_projects"])
-const inScope = (path, scope) => scope.some((e) => path === e || path.startsWith(`${e}/`))
+const dotless = (p) => !p.split("/").some((s) => s === "." || s === "..")
+const inScope = (path, scope) => dotless(path) && scope.some((e) => path === e || path.startsWith(`${e}/`))
 const scopeReason = (name, args, scope) => {
   if (SCOPE_SEARCH.has(name) && args?.search != null)
     return `scope: ${name} takes a free-text search that can name any project`
@@ -90,12 +91,13 @@ const scopeReason = (name, args, scope) => {
   }
   if (!subjects.length)
     return SCOPE_OK.has(name) ? null : `scope: ${name} names no project and is outside GITLAB_MCP_SCOPE`
+  if (subjects.some((p) => !dotless(p))) return `scope: ${name} names a path with . or .. segments`
   const outside = subjects.find((p) => !inScope(p, scope))
   return outside ? `scope: ${name} targets ${outside}, outside GITLAB_MCP_SCOPE` : null
 }
 
 // ponytail: exact match on the listed arg pairs only; add a `missing:` check when a rule needs absence
-const mkBlockedReason = (scopeSet, scope) => (body) => {
+const blockedReason = (body, scopeSet = SCOPE_SET, scope = SCOPE) => {
   if (body?.method !== "tools/call") return null
   const name = body?.params?.name
   if (denyTools.has(name)) return `denied ${name}`
@@ -111,8 +113,6 @@ const mkBlockedReason = (scopeSet, scope) => (body) => {
   }
   return null
 }
-const blockedReason = mkBlockedReason(SCOPE_SET, SCOPE)
-
 async function policyReason(pol, body) {
   if (pol == null || body == null || typeof body !== "object") return null
   const calls = Array.isArray(body)
@@ -224,8 +224,7 @@ if (process.argv.includes("--selftest")) {
       call("save_note", { url: "https://gl.example.com/g/p/-/merge_requests/7", body: "x" })))
   eq("policy: a work-item note is outside the merge request scope", false,
     await refused(guard(own, {}), call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
-  const scoped = mkBlockedReason(true, ["acme"])
-  const deny = (name, args) => scoped(call(name, args))
+  const deny = (name, args) => blockedReason(call(name, args), true, ["acme"])
   eq("scope: a project under a group entry passes", false, deny("get_merge_request", { project_id: "acme/lib" }))
   eq("scope: a sibling group is refused", true, deny("get_merge_request", { project_id: "other/lib" }))
   eq("scope: the prefix boundary holds", true, deny("get_merge_request", { project_id: "acme-evil/lib" }))
@@ -239,15 +238,17 @@ if (process.argv.includes("--selftest")) {
   eq("scope: a free-text project search is refused", true, deny("list_projects", { search: "secret" }))
   eq("scope: the target project is checked too", true,
     deny("save_merge_request", { project_id: "acme/lib", target_project_id: "other/lib" }))
-  const emptyScope = mkBlockedReason(true, [])
+  const emptyScope = (name, args) => blockedReason(call(name, args), true, [])
   eq("scope: a numeric group id is refused", true, deny("list_projects", { group_id: 12 }))
   eq("scope: a url without a project segment is refused", true,
     deny("get_merge_request", { url: "https://gl.example.com/dashboard" }))
   eq("scope: a project listing inside the group passes", false, deny("list_projects", { group_id: "acme" }))
   eq("scope: non-object arguments name no project", true, deny("save_merge_request", "project_id=acme/lib"))
-  eq("scope: an empty list is deny-all", true, emptyScope(call("get_merge_request", { project_id: "acme/lib" })))
-  eq("scope: an empty list still allows the meta tool", false, emptyScope(call("get_mcp_server_version", {})))
-  eq("scope: no scope means no check", false, blockedReason(call("get_merge_request", { project_id: "other/lib" })))
+  eq("scope: an empty list is deny-all", true, emptyScope("get_merge_request", { project_id: "acme/lib" }))
+  eq("scope: an empty list still allows the meta tool", false, emptyScope("get_mcp_server_version", {}))
+  eq("scope: no scope means no check", false,
+    blockedReason(call("get_merge_request", { project_id: "other/lib" }), false, []))
+  eq("scope: a dot segment is refused", true, deny("get_project", { project_id: "acme/../evil/lib" }))
   eq("policy: a work-item note stays allowed under mr-comments=none", false,
     await refused(guard({ writes: "any", comments: "none" }, {}),
       call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
