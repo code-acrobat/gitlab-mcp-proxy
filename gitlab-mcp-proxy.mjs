@@ -24,8 +24,12 @@ const HOP = new Set([
 const token = () =>
   execFileSync("glab", ["config", "get", "token", "-h", TARGET.hostname], { encoding: "utf8" }).trim()
 
-// the lookup base is the MCP endpoint minus its last segment, so a self-managed install under a subpath keeps it
-const apiBase = (target) => new URL(".", target).href.replace(/\/$/, "")
+// lookup base = the endpoint without a trailing "mcp" segment; a bare API url passes through
+const apiBase = (target) => {
+  const u = new URL(target)
+  u.pathname = u.pathname.replace(/\/+$/, "").replace(/\/mcp$/, "")
+  return `${u.origin}${u.pathname}`
+}
 const API = process.env.GITLAB_API || apiBase(TARGET)
 const policyOff = (v) => /^(0|off|no|false)$/i.test(String(v ?? "").trim())
 const POLICY_OFF = policyOff(process.env.GITLAB_MCP_POLICY)
@@ -167,6 +171,10 @@ if (process.argv.includes("--selftest")) {
     apiBase(new URL("https://gitlab.example.com/api/v4/mcp")) === "https://gitlab.example.com/api/v4")
   eq("api base: a subpath install keeps its prefix", true,
     apiBase(new URL("https://host.example.com/gitlab/api/v4/mcp")) === "https://host.example.com/gitlab/api/v4")
+  eq("api base: a trailing slash is harmless", true,
+    apiBase(new URL("https://gitlab.example.com/api/v4/mcp/")) === "https://gitlab.example.com/api/v4")
+  eq("api base: a bare API url is kept as given", true,
+    apiBase(new URL("https://gitlab.example.com/api/v4")) === "https://gitlab.example.com/api/v4")
   eq("policy switch: off/0/no/false disable the tier", true, ["off", "0", "no", "false", "OFF"].every(policyOff))
   eq("policy switch: anything else leaves it on", false, policyOff("on") || policyOff(""))
   eq("policy: any leaves calls alone", false,
