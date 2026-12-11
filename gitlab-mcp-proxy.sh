@@ -10,8 +10,18 @@ LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy.log
 # `node --check gitlab-mcp-proxy.mjs` or an editor mentioning the file never matches
 pid() { pgrep -f "^(.*/)?node [^ ]*/gitlab-mcp-proxy\.mjs$"; }
 
+# the proxy imports its policy tier as a sibling; a stale install otherwise dies in node
+need_policy() {
+  case "$(printf '%s' "${GITLAB_MCP_POLICY:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+    off | 0 | no | false) return 0 ;;
+  esac
+  [ -r "$HOME/.local/bin/gitlab-mcp-policy.mjs" ] \
+    || { echo "missing ~/.local/bin/gitlab-mcp-policy.mjs — re-run the install, or set GITLAB_MCP_POLICY=off" >&2; exit 1; }
+}
+
 case "${1:-}" in
   up)
+    need_policy
     if [ -n "$(pid)" ]; then echo "already running (pid $(pid))"; exit 0; fi
     mkdir -p "$(dirname "$LOG")"
     nohup node ~/.local/bin/"$SELF" >>"$LOG" 2>&1 &

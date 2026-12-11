@@ -12,6 +12,7 @@
 # the shipped rules are empty, and this exercises the real load path.
 set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+node "$DIR/gitlab-mcp-proxy.mjs" --selftest >/dev/null || { echo "FAIL: policy selftest" >&2; exit 1; }
 TMP=${TMPDIR:-/tmp}/gl-smoke-$$
 mkdir -p "$TMP"
 cleanup() { [ -n "${PROXY_PID:-}" ] && kill "$PROXY_PID" 2>/dev/null || true; rm -rf "$TMP"; }
@@ -20,7 +21,7 @@ fail() { echo "FAIL: $*" >&2; echo "--- proxy output ---"; cat "$TMP/out" >&2; e
 pass() { echo "ok: $*"; }
 
 # temp copy of the proxy beside a rules file carrying deny entries
-cp "$DIR/gitlab-mcp-proxy.mjs" "$TMP/gitlab-mcp-proxy.mjs"
+cp "$DIR/gitlab-mcp-proxy.mjs" "$DIR/gitlab-mcp-policy.mjs" "$TMP/"
 cat > "$TMP/gitlab-mcp-proxy.rules.json" <<'EOF'
 {
   "schema": "gitlab/gitlab@smoke",

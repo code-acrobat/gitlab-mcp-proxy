@@ -22,7 +22,8 @@ request time, and is never written to disk or passed into the sandbox.
 
 | file | what it is |
 |------|------------|
-| `gitlab-mcp-proxy.mjs` | the proxy: node, no dependencies, listens on `127.0.0.1:3721/mcp` (override with `PORT`) |
+| `gitlab-mcp-proxy.mjs` | the proxy: node, no dependencies, listens on `127.0.0.1:3721/mcp` (override with `PORT`); the static filter |
+| `gitlab-mcp-policy.mjs` | the policy tier: merge-request ownership and comment scope (see "Guards") |
 | `gitlab-mcp-proxy.sh`  | control script: `up`, `down`, `status` |
 | `gitlab-mcp-proxy.rules.json` | call-filtering rules (ships empty); read once at startup |
 | `AGENTS.md` | invariants + how to fill rules once the endpoint answers |
@@ -34,7 +35,7 @@ Prerequisites: `node`, and `glab` logged in (`glab auth status` must succeed
 on the host).
 
 ```sh
-cp gitlab-mcp-proxy.mjs gitlab-mcp-proxy.sh gitlab-mcp-proxy.rules.json ~/.local/bin/
+cp gitlab-mcp-proxy.mjs gitlab-mcp-policy.mjs gitlab-mcp-proxy.sh gitlab-mcp-proxy.rules.json ~/.local/bin/
 chmod +x ~/.local/bin/gitlab-mcp-proxy.mjs ~/.local/bin/gitlab-mcp-proxy.sh
 
 gitlab-mcp-proxy.sh up        # starts it in the background (nohup)
@@ -188,6 +189,49 @@ Scope: MCP path only — shell `glab` calls bypass the proxy entirely.
 Request bodies fail closed: a JSON-RPC batch containing any `tools/call`
 is checked call by call (one denied call blocks the whole batch), and a
 non-empty body that does not parse as JSON is refused.
+
+### Guards: merge-request ownership
+
+Deny rules are a pure function of the call. "Is this merge request mine?"
+cannot be answered that way, so it lives in a second tier that may only add
+refusals, never remove one, and fails closed:
+
+```sh
+GITLAB_MCP_MR_WRITES=own    # create merge requests, change only your own
+GITLAB_MCP_MR_COMMENTS=own  # comment only on merge requests you authored
+```
+
+Each takes `own`, `any` (the default) or `none`, is read at `up`, and a client
+cannot lift it.
+
+Under `own` the guard reads the merge request and compares its author with the
+authenticated `glab` user. Writes: `save_merge_request` (a call without
+`merge_request_iid` creates and is not guarded; a `todo_action`-only update
+touches your own to-dos, so it passes), `accept_merge_request`, and
+`apply_suggestion` - the last one names only a suggestion id, so it cannot be
+placed and is refused under `own`; `create_commit` and `create_branch` reach the
+same branch and stay a `deny_tools` job. Comments: `save_merge_request_review`
+(notes, replies, diff notes, resolves, reviews, approvals), `save_note` - it also writes work-item notes, and only a call that names a
+merge request is in scope.
+
+A merge request can be named by `project_id` plus `merge_request_iid`, or by its
+web `url`; both resolve to the same check, and a call that gives both is
+refused rather than guessed. The URL must carry the project path directly under
+the host - a self-managed install served under a subpath resolves to the wrong
+path, which refuses instead of writing.
+
+A lookup failure refuses the call and says why. `GITLAB_MCP_POLICY=off` skips
+the tier entirely, module included - the lever when a guard misbehaves and there
+is no time to fix it. The authenticated identity is cached for the process, so
+logging `glab` in as another user needs `down && up`.
+
+The tool names come from GitLab's MCP server documentation
+(<https://docs.gitlab.com/user/model_context_protocol/mcp_server_tools_merge_requests/>).
+This endpoint is still behind the GitLab-side gate on gitlab.com, so no live
+`tools/list` has confirmed them yet: once it answers, compare the inventory and
+add any merge-request write tool missing here - a guard for a renamed tool
+silently does nothing.
+
 
 ## Production safeguards
 

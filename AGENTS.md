@@ -7,7 +7,8 @@ rationale; this file records only what differs.
 
 ## Repo map
 
-- `gitlab-mcp-proxy.mjs` — the proxy (node >= 18, zero deps).
+- `gitlab-mcp-proxy.mjs` — the proxy (node >= 18, zero deps); static filter + request path.
+- `gitlab-mcp-policy.mjs` — the policy tier: merge-request ownership, comment scope, fail-closed lookups.
 - `gitlab-mcp-proxy.sh` — `up` / `down` / `status` (anchored `pid()`).
 - `gitlab-mcp-proxy.rules.json` — deny_tools / deny_calls (currently empty;
   the GitLab endpoint is 403-gated until MCP is enabled for a group, so no
@@ -17,8 +18,11 @@ rationale; this file records only what differs.
 ## Invariants (do not regress)
 
 - **Request flow:** buffer body -> browser guard (`Origin` or
-  `Sec-Fetch-Site` -> 403) -> JSON parse -> policy check -> inject
+  `Sec-Fetch-Site` -> 403) -> JSON parse -> static filter -> policy check
+  (`gitlab-mcp-policy.mjs`, may call `/api/v4`) -> inject
   `Authorization: Bearer $(glab config get token -h <host>)` -> forward raw.
+  The policy tier may only add refusals, never remove one, and a failed lookup
+  refuses.
   SSE responses stream unbuffered. Blocked calls get a local `200`
   JSON-RPC error (`-32000`) and never reach upstream.
 - **Batches and unparseable bodies fail closed** (same as the siblings);
@@ -32,6 +36,9 @@ rationale; this file records only what differs.
   URL for self-managed GitLab.
 - **Rules load once at startup** (edit file, then `down` + `up`). Missing
   rules file = forward everything; malformed entries dropped and logged.
+- **The policy tier has a kill switch.** `GITLAB_MCP_POLICY=off` skips the
+  module (not even imported) — the documented incident lever; the static filter
+  still applies.
 - **`pid()` in the control script is anchored** on
   `^(.*/)?node [^ ]*/gitlab-mcp-proxy\.mjs$` — keep it exact.
 
@@ -43,7 +50,8 @@ is enabled for a group and `tools/list` answers:
 
 - Leave `gitlab-mcp-proxy.rules.json` empty (forward-all). Do not invent
   tool names — a deny rule that names a nonexistent tool silently never
-  matches.
+  matches. The policy tier's names come from GitLab's MCP server docs, not a
+  live probe; re-check them against `tools/list` before relying on them.
 - When the gate lifts: run the proxy live, `initialize` + `tools/list`
   through it, normalize the tool list, write the first deny rules against
   what is actually exposed, and record the endpoint version in the rules
@@ -53,5 +61,7 @@ is enabled for a group and `tools/list` answers:
 
 ```
 node --check gitlab-mcp-proxy.mjs
+node --check gitlab-mcp-policy.mjs
+node gitlab-mcp-proxy.mjs --selftest   # filter + guard decisions, offline
 sh tests/smoke.sh
 ```
