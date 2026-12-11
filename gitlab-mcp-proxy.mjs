@@ -134,11 +134,11 @@ if (process.argv.includes("--selftest")) {
     await refused(guard(own, foreign), call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
   eq("policy: own allows your own merge request", false,
     await refused(guard(own, mine), call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
+  const refusal = await guard(own, foreign).decide(
+    call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" }),
+  )
   eq("policy: the refusal names the author and the setting", true,
-    (await guard(own, foreign).decide(call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
-      ?.includes("created by alice") &&
-      (await guard(own, foreign).decide(call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
-        ?.includes("GITLAB_MCP_MR_WRITES=own"))
+    Boolean(refusal?.includes("created by alice") && refusal?.includes("GITLAB_MCP_MR_WRITES=own")))
   eq("policy: a URL-addressed own merge request is allowed", false,
     await refused(guard(own, mine),
       call("save_merge_request_review", { url: "https://gl.example.com/g/p/-/merge_requests/7", method: "create_note", body: "x" })))
@@ -166,8 +166,28 @@ if (process.argv.includes("--selftest")) {
   eq("policy: a failed lookup is a refusal", true,
     await refused(guard(own, { "/user": { username: "bob" }, "/projects/g%2Fp/merge_requests/7": 500 }),
       call("save_merge_request", { project_id: "g/p", merge_request_iid: 7, title: "x" })))
-  eq("policy: a call without a name is refused", true,
+  eq("policy: a string iid names no merge request", true,
     await refused(guard(own, {}), call("save_merge_request", { project_id: "g/p", merge_request_iid: "7" })))
+  eq("policy: a tools/call without a name is refused", true,
+    Boolean(await policyReason(guard(own, {}), { method: "tools/call", params: {} })))
+  eq("policy: arguments that are not an object are refused", true,
+    await refused(guard(own, {}), { method: "tools/call", params: { name: "accept_merge_request", arguments: "project_id=g/p" } }))
+  eq("policy: addressing a merge request two ways is refused", true,
+    await refused(guard(own, foreign),
+      call("accept_merge_request", {
+        project_id: "g/p",
+        merge_request_iid: 7,
+        url: "https://gl.example.com/x/y/-/merge_requests/9",
+      })))
+  eq("policy: own refuses merging a foreign merge request", true,
+    await refused(guard(own, foreign), call("accept_merge_request", { project_id: "g/p", merge_request_iid: 7 })))
+  eq("policy: applying a suggestion cannot be placed, so it is refused", true,
+    await refused(guard(own, {}), call("apply_suggestion", { id: 42 })))
+  eq("policy: own refuses a save_note on a foreign merge request", true,
+    await refused(guard(own, foreign),
+      call("save_note", { url: "https://gl.example.com/g/p/-/merge_requests/7", body: "x" })))
+  eq("policy: a work-item note is outside the merge request scope", false,
+    await refused(guard(own, {}), call("save_note", { project_id: "g/p", work_item_iid: 3, body: "x" })))
   let typo = false
   try {
     policyConfig({ GITLAB_MCP_MR_WRITES: "nope" })
@@ -194,6 +214,10 @@ http.createServer((req, res) => {
   }
   const chunks = []
   req.on("data", (c) => chunks.push(c))
+  req.on("error", (e) => {
+    if (!res.headersSent) res.writeHead(400, { "content-type": "text/plain" })
+    res.end(`request failed: ${e.message}`)
+  })
   req.on("end", async () => {
     const raw = Buffer.concat(chunks)
     // Buffer requests only so tools/call can be ruled on; forward raw bytes.
@@ -274,6 +298,7 @@ http.createServer((req, res) => {
           ures.pipe(res) // streams SSE; never buffer
         },
       )
+      up.end(raw)
     } catch (e) {
       res.writeHead(500, { "content-type": "text/plain" })
       res.end(`upstream request failed: ${e.message}`)
@@ -283,7 +308,6 @@ http.createServer((req, res) => {
       if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" })
       res.end(String(e))
     })
-    up.end(raw)
   })
 }).listen(PORT, "127.0.0.1", () => {
   console.log(`gitlab mcp proxy on 127.0.0.1:${PORT} -> ${TARGET.href}`)

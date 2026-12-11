@@ -12,7 +12,7 @@ pid() { pgrep -f "^(.*/)?node [^ ]*/gitlab-mcp-proxy\.mjs$"; }
 
 # the proxy imports its policy tier as a sibling; a stale install otherwise dies in node
 need_policy() {
-  case "$(printf '%s' "${GITLAB_MCP_POLICY:-}" | tr '[:upper:]' '[:lower:]')" in
+  case "$(printf '%s' "${GITLAB_MCP_POLICY:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
     off | 0 | no | false) return 0 ;;
   esac
   [ -r "$HOME/.local/bin/gitlab-mcp-policy.mjs" ] \

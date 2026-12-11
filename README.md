@@ -205,16 +205,26 @@ Each takes `own`, `any` (the default) or `none`, is read at `up`, and a client
 cannot lift it.
 
 Under `own` the guard reads the merge request and compares its author with the
-authenticated `glab` user. Writes: `save_merge_request` - a call without
-`merge_request_iid` creates and is not guarded, and a `todo_action`-only update
-touches your own to-dos, so it passes. Comments:
-`save_merge_request_review` (notes, replies, diff notes, resolves, reviews,
-approvals). A merge request can be named by `project_id` plus
-`merge_request_iid`, or by its web `url`; both resolve to the same check.
+authenticated `glab` user. Writes: `save_merge_request` (a call without
+`merge_request_iid` creates and is not guarded; a `todo_action`-only update
+touches your own to-dos, so it passes), `accept_merge_request`, and
+`apply_suggestion` - the last one names only a suggestion id, so it cannot be
+placed and is refused under `own`; `create_commit` and `create_branch` reach the
+same branch and stay a `deny_tools` job. Comments: `save_merge_request_review`
+(notes, replies, diff notes, resolves, reviews, approvals), `save_note` and its
+alias `create_merge_request_note` - `save_note` also writes work-item notes, and
+only a call that names a merge request is in scope.
+
+A merge request can be named by `project_id` plus `merge_request_iid`, or by its
+web `url`; both resolve to the same check, and a call that gives both is
+refused rather than guessed. The URL must carry the project path directly under
+the host - a self-managed install served under a subpath resolves to the wrong
+path, which refuses instead of writing.
 
 A lookup failure refuses the call and says why. `GITLAB_MCP_POLICY=off` skips
 the tier entirely, module included - the lever when a guard misbehaves and there
-is no time to fix it.
+is no time to fix it. The authenticated identity is cached for the process, so
+logging `glab` in as another user needs `down && up`.
 
 The tool names come from GitLab's MCP server documentation
 (<https://docs.gitlab.com/user/model_context_protocol/mcp_server_tools_merge_requests/>).

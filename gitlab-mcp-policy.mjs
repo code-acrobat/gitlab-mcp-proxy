@@ -1,8 +1,17 @@
 // Policy tier: merge-request ownership and comment scope; fails closed.
 const SCOPES = new Set(["own", "any", "none"])
-const MR_WRITE_TOOLS = new Set(["save_merge_request"])
-const MR_COMMENT_TOOLS = new Set(["save_merge_request_review"])
-const GUARDED = new Set([...MR_WRITE_TOOLS, ...MR_COMMENT_TOOLS])
+const GUARDED = {
+  save_merge_request: "writes",
+  accept_merge_request: "writes",
+  apply_suggestion: "writes",
+  save_merge_request_review: "comments",
+  save_note: "comments",
+  create_merge_request_note: "comments",
+}
+// save_note also writes work-item notes; only a call that names a merge request is in scope.
+const MR_OPTIONAL = new Set(["save_note", "create_merge_request_note"])
+const MR_URL = /^(https?:\/\/[^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/
+const mentionsMr = (args) => args.merge_request_iid != null || (typeof args.url === "string" && /\/-\/merge_requests\//.test(args.url))
 
 export function policyConfig(env = process.env) {
   const scope = (name) => {
@@ -43,14 +52,17 @@ export function createPolicy({
       })
     return identity
   }
-  // A merge request is named by project_id + merge_request_iid, or by a web URL (a note anchor is fine).
+  // A merge request is named by project + iid or by a web URL; both forms at once is ambiguous and refused.
   const target = (args) => {
+    if (typeof args.url === "string") {
+      if (args.merge_request_iid != null) return null
+      const m = args.url.match(MR_URL)
+      if (!m) return null
+      return { project: m[2].replace(/^\/|\/$/g, ""), iid: Number(m[3]) }
+    }
     if (Number.isInteger(args.merge_request_iid) && args.project_id != null)
       return { project: String(args.project_id), iid: args.merge_request_iid }
-    if (typeof args.url !== "string") return null
-    const m = args.url.match(/^(https?:\/\/[^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/)
-    if (!m) return null
-    return { project: m[2].replace(/^\/|\/$/g, ""), iid: Number(m[3]) }
+    return null
   }
   const author = async (project, iid) => {
     const j = await get(`/projects/${encodeURIComponent(project)}/merge_requests/${iid}`)
@@ -64,15 +76,17 @@ export function createPolicy({
 
   async function decide(call) {
     const name = call?.params?.name
-    if (!active || !GUARDED.has(name)) return null
-    const args = call?.params?.arguments ?? {}
-    const comments = MR_COMMENT_TOOLS.has(name)
-    const setting = comments ? "GITLAB_MCP_MR_COMMENTS" : "GITLAB_MCP_MR_WRITES"
-    const scope = config[comments ? "comments" : "writes"]
+    const kind = GUARDED[name]
+    if (!active || !kind) return null
+    const args = call?.params?.arguments
+    if (args === null || typeof args !== "object" || Array.isArray(args)) return `${name} carries no argument object`
+    const setting = kind === "comments" ? "GITLAB_MCP_MR_COMMENTS" : "GITLAB_MCP_MR_WRITES"
+    const scope = config[kind]
     if (scope === "none") return `${setting}=none refuses ${name}`
     if (scope === "any") return null
-    if (MR_WRITE_TOOLS.has(name) && args.merge_request_iid == null && args.url == null) return null
-    if (MR_WRITE_TOOLS.has(name) && ownTodosOnly(args)) return null
+    if (name === "save_merge_request" && args.merge_request_iid == null && args.url == null) return null
+    if (name === "save_merge_request" && ownTodosOnly(args)) return null
+    if (MR_OPTIONAL.has(name) && !mentionsMr(args)) return null
     const mr = target(args)
     if (!mr) return `${name} names no merge request while ${setting}=own`
     try {
