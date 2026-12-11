@@ -37,6 +37,12 @@ rationale; this file records only what differs.
   URL for self-managed GitLab.
 - **Rules load once at startup** (edit file, then `down` + `up`). Missing
   rules file = forward everything; malformed entries dropped and logged.
+- **The project scope fails closed.** `GITLAB_MCP_SCOPE` (present, even empty)
+  makes every `tools/call` name an in-scope project; a numeric id cannot be
+  matched and is refused, project-less calls are refused except
+  `get_mcp_server_version`, and `list_projects` loses its free-text
+  `search`. It is a pure function of the call, so it lives in the filter,
+  not the policy tier.
 - **The policy tier has a kill switch.** `GITLAB_MCP_POLICY=off` skips the
   module (not even imported) — the documented incident lever; the static filter
   still applies.

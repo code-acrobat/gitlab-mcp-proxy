@@ -38,7 +38,7 @@ P='http://127.0.0.1:1731/mcp'
 
 # dummy host: token lookup for it fails, so the forward path 502s without a
 # network call - keeps the one forward-path assertion offline.
-PORT=1731 GITLAB_MCP_URL=https://127.0.0.1:9/mcp \
+PORT=1731 GITLAB_MCP_URL=https://127.0.0.1:9/mcp GITLAB_MCP_SCOPE=acme \
   nohup node "$TMP/gitlab-mcp-proxy.mjs" >"$TMP/out" 2>&1 &
 PROXY_PID=$!
 # readiness: browser-guard 403 is answered locally, no forward, no token lookup
@@ -83,7 +83,22 @@ jq -e '.error.code == -32000' "$TMP/o" >/dev/null || fail "deny_calls not enforc
 jq -r '.error.message' "$TMP/o" | grep -q 'smoke deny_calls' || fail "deny_calls: reason not propagated"
 pass "deny_calls enforced"
 
-# 6. empty-body GET is NOT refused (forwards; times out on dummy-host https forward)
+# 6. out-of-scope project -> -32000 (the scope runs after the deny rules)
+curl -sS -o "$TMP/o" -X POST "$P" -H "$B" -H "$A" \
+  -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_project","arguments":{"project_id":"evil/lib"}}}'
+jq -e '.error.code == -32000' "$TMP/o" >/dev/null || fail "out-of-scope project not refused"
+jq -r '.error.message' "$TMP/o" | grep -q 'outside GITLAB_MCP_SCOPE' || fail "scope: wrong reason"
+pass "out-of-scope project refused"
+
+# 7. in-scope project is NOT refused (forwards to the dummy host)
+curl -sS -o "$TMP/o7" --max-time 3 -X POST "$P" -H "$B" -H "$A" \
+  -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"get_project","arguments":{"project_id":"acme/lib"}}}' || true
+if [ -s "$TMP/o7" ] && jq -e '.error.code == -32000' "$TMP/o7" >/dev/null 2>&1; then
+  fail "in-scope project was refused: $(cat "$TMP/o7")"
+fi
+pass "in-scope project forwarded"
+
+# 8. empty-body GET is NOT refused (forwards; times out on dummy-host https forward)
 rm -f "$TMP/get6"
 curl -sS -o "$TMP/get6" -w '%{http_code}' --max-time 3 -X GET "$P" -H "$A" 2>/dev/null >"$TMP/code6" || echo 000 >"$TMP/code6"
 # a policy refusal is a JSON-RPC -32000; a forward (even a timed-out one) is not
