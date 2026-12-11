@@ -2,8 +2,13 @@
 # up | down | status for the GitLab MCP loopback proxy (gitlab-mcp-proxy.mjs)
 set -u
 SELF=gitlab-mcp-proxy.mjs
-PORT=3721
+PORT=${PORT:-3723}
 LOG=${XDG_STATE_HOME:-$HOME/.local/state}/gitlab-mcp-proxy/gitlab-mcp-proxy.log
+
+# install-level env (PORT, GITLAB_MCP_URL, GITLAB_API, the policy knobs); set -a so plain assignments reach `nohup node`
+if [ -r "$HOME/.config/gitlab-mcp-proxy/env" ]; then
+  set -a; . "$HOME/.config/gitlab-mcp-proxy/env"; set +a
+fi
 
 # match the proxy process only: argv[0] ends in `node` (mise shim execs the
 # real binary path), argv[1] is exactly this script; a shell running
