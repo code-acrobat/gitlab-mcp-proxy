@@ -240,6 +240,11 @@ if (process.argv.includes("--selftest")) {
   eq("scope: the target project is checked too", true,
     deny("save_merge_request", { project_id: "acme/lib", target_project_id: "other/lib" }))
   const emptyScope = mkBlockedReason(true, [])
+  eq("scope: a numeric group id is refused", true, deny("list_projects", { group_id: 12 }))
+  eq("scope: a url without a project segment is refused", true,
+    deny("get_merge_request", { url: "https://gl.example.com/dashboard" }))
+  eq("scope: a project listing inside the group passes", false, deny("list_projects", { group_id: "acme" }))
+  eq("scope: non-object arguments name no project", true, deny("save_merge_request", "project_id=acme/lib"))
   eq("scope: an empty list is deny-all", true, emptyScope(call("get_merge_request", { project_id: "acme/lib" })))
   eq("scope: an empty list still allows the meta tool", false, emptyScope(call("get_mcp_server_version", {})))
   eq("scope: no scope means no check", false, blockedReason(call("get_merge_request", { project_id: "other/lib" })))
