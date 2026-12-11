@@ -31,7 +31,7 @@ rationale; this file records only what differs.
   with a 401; the proxy strips any inbound `PRIVATE-TOKEN` and injects
   `Authorization: Bearer`. Token comes from `glab` on the host, never the
   sandbox.
-- **`PORT` and `GITLAB_MCP_URL` are env-overridable** (`PORT` default 3721;
+- **`PORT` and `GITLAB_MCP_URL` are env-overridable** (`PORT` default 3720;
   `GITLAB_MCP_URL` default `https://gitlab.com/api/v4/mcp`). Override the
   URL for self-managed GitLab.
 - **Rules load once at startup** (edit file, then `down` + `up`). Missing
